@@ -69,18 +69,21 @@ def main():
         description="Fraud Detection with Anomaly Analysis - Detects potentially fraudulent transactions using machine learning",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
-            Examples:
-                python main.py transactions.csv
-                python main.py transactions.csv -c 0.05
-                python main.py transactions.csv -o results.csv
-                python main.py transactions.csv -c 0.15 -o fraud_report.csv
-                python main.py large_dataset.csv -s 50000 -b 5000
+Examples:
+    python main.py transactions.csv
+    python main.py transactions.csv -c 0.05
+    python main.py transactions.csv -o results.csv
+    python main.py transactions.csv -c 0.15 -o fraud_report.csv
+    python main.py large_dataset.csv -s 50000 -b 5000
+    python main.py transactions.csv -l is_fraud
+    python main.py transactions.csv -l fraud_label -c 0.05 -o results.csv
 
-            Notes:
-                - The contamination parameter (-c) controls detection sensitivity
-                - Higher contamination = more transactions flagged as fraud
-                - Use -s to limit training samples for very large datasets
-                - Use -b to adjust batch size for memory management
+Notes:
+    - The contamination parameter (-c) controls detection sensitivity
+    - Higher contamination = more transactions flagged as fraud
+    - Use -s to limit training samples for very large datasets
+    - Use -b to adjust batch size for memory management
+    - Use -l to specify ground-truth label column for model evaluation
         """
     )
     
@@ -135,6 +138,13 @@ def main():
         help='Disable automatic memory reduction'
     )
     
+    # Optional argument: ground-truth label column
+    parser.add_argument(
+        '-l', '--label-column',
+        type=str,
+        help='Name of the column containing ground-truth labels (for evaluation)'
+    )
+    
     # Parse command-line arguments
     args = parser.parse_args()
     
@@ -148,13 +158,16 @@ def main():
         print(f"Expected Fraud Rate: {args.contamination*100}%")
         if args.max_samples < 1000000:
             print(f"Max Training Samples: {args.max_samples:,}")
+        if args.label_column:
+            print(f"Ground-truth Label Column: {args.label_column}")
         print("="*60)
         
         # Initialize the fraud detector with specified parameters
         detector = FraudDetector(
             contamination=args.contamination,
             random_state=args.seed,
-            max_samples=args.max_samples
+            max_samples=args.max_samples,
+            label_column=args.label_column
         )
         
         # Step 1: Load transaction data from CSV file
@@ -168,6 +181,10 @@ def main():
         
         # Step 4: Detect anomalies in the transactions
         predictions, scores = detector.detect_anomalies(X, args.batch_size)
+        
+        # Step 4.5: Evaluate model performance if ground-truth labels are available
+        if args.label_column:
+            metrics = detector.evaluate_model(df, predictions)
         
         # Step 5: Generate and display the fraud detection report
         detector.generate_report(df, predictions, scores, args.output)

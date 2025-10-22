@@ -24,7 +24,7 @@ class FraudDetector:
     for transaction datasets of various sizes.
     """
     
-    def __init__(self, contamination=0.1, random_state=42, max_samples=100000):
+    def __init__(self, contamination=0.1, random_state=42, max_samples=100000, label_column=None):
         """
         Initialize the fraud detector with specified parameters.
         
@@ -34,10 +34,13 @@ class FraudDetector:
             random_state (int): Random seed for reproducibility of results
             max_samples (int): Maximum number of samples to use for model training
                               (for handling large datasets efficiently)
+            label_column (str, optional): Name of the column containing ground-truth labels
+                                         (will be excluded from training features)
         """
         self.contamination = contamination
         self.random_state = random_state
         self.max_samples = max_samples
+        self.label_column = label_column
         self.model = None
         self.scaler = StandardScaler()
         self.feature_columns = None
@@ -231,6 +234,15 @@ class FraudDetector:
         # Identify all numerical columns in the dataset
         numerical_columns = df.select_dtypes(include=[np.number]).columns.tolist()
         
+        # Exclude the label column if specified
+        if self.label_column:
+            if self.label_column in df.columns:
+                if self.label_column in numerical_columns:
+                    numerical_columns.remove(self.label_column)
+                    print(f"✓ Excluding ground-truth label column: '{self.label_column}'")
+            else:
+                print(f"⚠ Warning: Label column '{self.label_column}' not found in dataset")
+        
         # Ensure we have at least one numerical column to work with
         if len(numerical_columns) == 0:
             raise ValueError("Error: No numerical columns found for analysis.")
@@ -359,6 +371,122 @@ class FraudDetector:
         print(f"\n✓ Anomaly detection complete.")
         
         return np.array(all_predictions), np.array(all_scores)
+    
+    def evaluate_model(self, df, predictions):
+        """
+        Evaluate model performance against ground-truth labels if available.
+        
+        Calculates various performance metrics including:
+        - Accuracy: Overall correctness
+        - Precision: Of predicted frauds, how many are actually frauds
+        - Recall: Of actual frauds, how many were detected
+        - F1-Score: Harmonic mean of precision and recall
+        - Confusion Matrix: Detailed breakdown of predictions
+        
+        Args:
+            df (pandas.DataFrame): Original transaction data with ground-truth labels
+            predictions (array): Model predictions (-1 for fraud, 1 for normal)
+            
+        Returns:
+            dict: Dictionary containing all performance metrics, or None if no labels available
+        """
+        if not self.label_column or self.label_column not in df.columns:
+            return None
+        
+        print("\n" + "="*60)
+        print("MODEL PERFORMANCE EVALUATION")
+        print("="*60)
+        
+        # Get ground-truth labels
+        true_labels = df[self.label_column].values
+        
+        # Convert predictions from {-1, 1} to {1, 0} (fraud=1, normal=0)
+        pred_binary = (predictions == -1).astype(int)
+        
+        # Try to convert true labels to binary format
+        # Handle various label formats: 1/0, True/False, 'fraud'/'normal', etc.
+        if true_labels.dtype == 'object' or true_labels.dtype.name == 'category':
+            # String labels - convert to binary
+            true_labels_str = true_labels.astype(str).str.lower()
+            # Check common fraud indicators
+            fraud_indicators = ['fraud', 'fraudulent', '1', 'true', 'yes', 'anomaly']
+            true_binary = np.array([1 if any(ind in label for ind in fraud_indicators) else 0 
+                                   for label in true_labels_str])
+        else:
+            # Numeric labels - assume 1=fraud, 0=normal (or convert if needed)
+            unique_vals = np.unique(true_labels)
+            if len(unique_vals) == 2:
+                # Binary labels - normalize to 0 and 1
+                true_binary = (true_labels == unique_vals[1]).astype(int)
+            else:
+                print("⚠ Warning: Ground-truth labels have more than 2 unique values")
+                print(f"   Unique values: {unique_vals}")
+                # Assume anything > 0 is fraud
+                true_binary = (true_labels > 0).astype(int)
+        
+        # Calculate confusion matrix components
+        true_positives = np.sum((pred_binary == 1) & (true_binary == 1))
+        true_negatives = np.sum((pred_binary == 0) & (true_binary == 0))
+        false_positives = np.sum((pred_binary == 1) & (true_binary == 0))
+        false_negatives = np.sum((pred_binary == 0) & (true_binary == 1))
+        
+        # Calculate metrics
+        total = len(true_binary)
+        accuracy = (true_positives + true_negatives) / total
+        
+        # Precision: Of predicted frauds, how many are actually frauds
+        precision = true_positives / (true_positives + false_positives) if (true_positives + false_positives) > 0 else 0
+        
+        # Recall (Sensitivity): Of actual frauds, how many were detected
+        recall = true_positives / (true_positives + false_negatives) if (true_positives + false_negatives) > 0 else 0
+        
+        # Specificity: Of actual normals, how many were correctly identified
+        specificity = true_negatives / (true_negatives + false_positives) if (true_negatives + false_positives) > 0 else 0
+        
+        # F1-Score: Harmonic mean of precision and recall
+        f1_score = 2 * (precision * recall) / (precision + recall) if (precision + recall) > 0 else 0
+        
+        # Display results
+        print(f"\nGround-truth label column: '{self.label_column}'")
+        print(f"Total samples: {total:,}")
+        print(f"Actual frauds in dataset: {np.sum(true_binary):,} ({np.sum(true_binary)/total*100:.2f}%)")
+        print(f"Actual normals in dataset: {np.sum(true_binary==0):,} ({np.sum(true_binary==0)/total*100:.2f}%)")
+        
+        print("\n" + "-"*60)
+        print("PERFORMANCE METRICS:")
+        print("-"*60)
+        print(f"Accuracy:    {accuracy*100:6.2f}%  (Overall correctness)")
+        print(f"Precision:   {precision*100:6.2f}%  (Fraud predictions that are correct)")
+        print(f"Recall:      {recall*100:6.2f}%  (Actual frauds detected)")
+        print(f"Specificity: {specificity*100:6.2f}%  (Actual normals detected)")
+        print(f"F1-Score:    {f1_score*100:6.2f}%  (Balance of precision & recall)")
+        
+        print("\n" + "-"*60)
+        print("CONFUSION MATRIX:")
+        print("-"*60)
+        print("                    Predicted")
+        print("                 Normal  Fraud")
+        print(f"Actual Normal   {true_negatives:6,}  {false_positives:6,}")
+        print(f"       Fraud    {false_negatives:6,}  {true_positives:6,}")
+        print("-"*60)
+        
+        # Store metrics in a dictionary
+        metrics = {
+            'accuracy': accuracy,
+            'precision': precision,
+            'recall': recall,
+            'specificity': specificity,
+            'f1_score': f1_score,
+            'true_positives': true_positives,
+            'true_negatives': true_negatives,
+            'false_positives': false_positives,
+            'false_negatives': false_negatives,
+            'total_samples': total,
+            'actual_frauds': np.sum(true_binary),
+            'actual_normals': np.sum(true_binary == 0)
+        }
+        
+        return metrics
     
     def generate_report(self, df, predictions, scores, output_file=None, top_n=20):
         """

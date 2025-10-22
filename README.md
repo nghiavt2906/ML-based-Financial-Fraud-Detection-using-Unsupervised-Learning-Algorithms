@@ -79,6 +79,7 @@ optional arguments:
   -o, --output          Path to save the results CSV file (optional)
   -s, --max-samples     Maximum samples for training (default: 100,000)
   -b, --batch-size      Transactions to process at once (default: 10,000)
+  -l, --label-column    Name of column with ground-truth labels for evaluation (optional)
   --seed                Random seed for reproducibility (default: 42)
   --no-memory-reduction Disable automatic memory reduction
 ```
@@ -110,6 +111,16 @@ optional arguments:
    python main.py large_data.csv -s 50000 -b 5000
    ```
 
+6. **With ground-truth labels for evaluation**:
+   ```bash
+   python main.py transactions.csv -l is_fraud
+   ```
+
+7. **Full example with labels and output**:
+   ```bash
+   python main.py transactions.csv -l fraud_label -c 0.05 -o results.csv
+   ```
+
 ## Input Data Format
 
 The application expects a CSV file with transaction data. The file should contain:
@@ -127,12 +138,41 @@ TXN003,75.50,18.7,42,12.5
 TXN004,10000.00,3.1,65,500.2
 ```
 
+### CSV with Ground-Truth Labels (Optional)
+
+If your CSV includes ground-truth labels (e.g., from historical fraud investigations), you can use them for model evaluation:
+
+```csv
+transaction_id,amount,time_of_day,customer_age,is_fraud
+TXN001,50.25,14.5,35,0
+TXN002,2500.00,2.3,28,1
+TXN003,75.50,18.7,42,0
+TXN004,10000.00,3.1,65,1
+```
+
+Use the `-l` or `--label-column` argument to specify the label column:
+```bash
+python main.py transactions.csv -l is_fraud
+```
+
+The program will:
+- Exclude the label column from model training
+- Calculate performance metrics (accuracy, precision, recall, F1-score)
+- Display a confusion matrix showing true/false positives/negatives
+
 ## Output
 
 The application provides two types of output:
 
 ### 1. Console Output
 - Summary statistics (total transactions, fraud count, percentages)
+- **Performance metrics** (if ground-truth labels provided):
+  - **Accuracy**: Percentage of correct predictions overall
+  - **Precision**: Of transactions flagged as fraud, what % are actually fraud
+  - **Recall**: Of actual frauds, what % were detected
+  - **Specificity**: Of actual normals, what % were correctly identified
+  - **F1-Score**: Harmonic mean of precision and recall (overall effectiveness)
+  - **Confusion Matrix**: Detailed breakdown of true/false positives/negatives
 - List of top potentially fraudulent transactions
 - Anomaly scores for each flagged transaction
 - Processing status and any warnings/errors

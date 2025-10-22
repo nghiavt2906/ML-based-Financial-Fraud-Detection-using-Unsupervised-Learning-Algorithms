@@ -141,6 +141,10 @@ def main():
     normal_df = generate_normal_transactions(n_normal)
     fraud_df = generate_fraudulent_transactions(n_fraud)
     
+    # Add ground-truth labels
+    normal_df['is_fraud'] = 0
+    fraud_df['is_fraud'] = 1
+    
     # Combine and shuffle
     all_transactions = pd.concat([normal_df, fraud_df], ignore_index=True)
     all_transactions = all_transactions.sample(frac=1, random_state=42).reset_index(drop=True)
@@ -155,7 +159,7 @@ def main():
     # Reorder columns
     columns_order = ['transaction_id', 'transaction_date', 'amount', 'time_of_day', 
                      'customer_age', 'location_distance', 'transaction_count_today', 
-                     'days_since_last']
+                     'days_since_last', 'is_fraud']
     all_transactions = all_transactions[columns_order]
     
     # Save to CSV
@@ -177,7 +181,8 @@ def main():
     
     print("\n" + "="*60)
     print("You can now test the fraud detector with:")
-    print(f"  python fraud_detector.py {output_file}")
+    print(f"  python main.py {output_file}")
+    print(f"  python main.py {output_file} -l is_fraud  (with ground-truth evaluation)")
     print("="*60 + "\n")
 
 
